@@ -14,8 +14,8 @@ curl -fsSL https://raw.githubusercontent.com/thothlab/ibis-install/main/install.
 
 1. Ставит `git` и `python3-venv`, если их нет.
 2. Создаёт ключ ssh этой VPS `/root/.ssh/ai-trading-deploy`. Если ключ уже есть, он не пересоздаётся.
-3. Берёт ключи хоста `github.com` из `https://api.github.com/meta`.
-4. Печатает открытый ключ и ждёт. Добавьте ключ в закрытый репозиторий кода: Settings -> Deploy keys -> Add deploy key, флажок Allow write access не ставьте. Затем нажмите Enter.
+3. Берёт ключи хоста из `https://api.github.com/meta`. git ходит по ssh через `ssh.github.com:443`: порт 22 до GitHub провайдеры часто закрывают.
+4. Печатает открытый ключ и ждёт. Добавьте ключ в закрытый репозиторий кода: Settings -> Deploy keys -> Add deploy key, флажок Allow write access не ставьте. Нажимать ничего не нужно: доступ проверяется сам раз в 10 секунд. Нет связи с GitHub - скрипт покажет ошибку и выйдет, ключ сохранится.
 5. Клонирует код в `/opt/ai-trading-src` и запускает установщик `vps-install --local`.
 
 Повтор безопасен: ключ остаётся прежним, клон и стоящая среда обновляются. Поддомен при обновлении можно не указывать.
@@ -30,7 +30,7 @@ ai-trading-update demo
 
 ## Переменные
 
-- `IBIS_REPO` - адрес репозитория кода для git по ssh, по умолчанию `git@github.com:thothlab/ibis.git`.
+- `IBIS_REPO` - адрес репозитория кода для git по ssh, по умолчанию `ssh://git@ssh.github.com:443/thothlab/ibis.git` (`git@github.com:thothlab/ibis.git` - порт 22).
 - `IBIS_REF` - ветка, по умолчанию `main`.
 
 `install.sh` - копия `deploy/vps/bootstrap.sh` закрытого репозитория. Правится он там, сюда кладётся копия.

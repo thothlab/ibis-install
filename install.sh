@@ -8,14 +8,15 @@
 # ключ не пересоздаётся, клон обновляется до main, стоящая среда обновляется (поддомен можно не
 # указывать). Дальше среду обновляет команда ai-trading-update demo|live.
 #
-# IBIS_REPO - адрес репозитория для git по ssh, IBIS_REF - ветка (по умолчанию main).
+# IBIS_REPO - адрес репозитория для git по ssh, IBIS_REF - ветка (по умолчанию main). GitHub - через
+# ssh.github.com:443: порт 22 до github.com закрывают провайдеры, 443 открыт везде, где есть HTTPS.
 # Копия файла - install.sh публичного репозитория установки: правка здесь -> копия туда.
 
 # Всё в функции: bash читает скрипт из конвейера curl кусками, и команда, читающая stdin,
 # съела бы его хвост. Функцию bash дочитывает целиком до запуска.
 main() {
 	set -euo pipefail
-	local repo=${IBIS_REPO:-git@github.com:thothlab/ibis.git}
+	local repo=${IBIS_REPO:-ssh://git@ssh.github.com:443/thothlab/ibis.git}
 	local ref=${IBIS_REF:-main}
 	local env=${1:-} domain=${2:-}
 	local src=/opt/ai-trading-src
@@ -44,29 +45,49 @@ main() {
 	if [ ! -e "$key" ]; then
 		ssh-keygen -q -t ed25519 -N "" -C "ibis-deploy@$(hostname)" -f "$key" </dev/null
 	fi
-	local host=${repo#*@}
-	host=${host%%[:/]*}
-	# Ключи хоста github.com - из его API по HTTPS, а не «поверить первому ответу».
-	if [ "$host" = github.com ] && ! ssh-keygen -F github.com -f "$known" >/dev/null 2>&1; then
+	# Имя хоста в known_hosts; ssh.github.com:443 несёт те же ключи, что github.com.
+	local known_name=
+	case "$repo" in
+	git@github.com:*) known_name=github.com ;;
+	ssh://git@ssh.github.com:443/*) known_name="[ssh.github.com]:443" ;;
+	esac
+	# Ключи хоста GitHub - из его API по HTTPS, а не «поверить первому ответу».
+	if [ -n "$known_name" ] && ! ssh-keygen -F "$known_name" -f "$known" >/dev/null 2>&1; then
 		if command -v curl >/dev/null; then
 			curl -fsSL https://api.github.com/meta </dev/null | python3 -c \
-				'import json, sys; print("\n".join("github.com " + k for k in json.load(sys.stdin)["ssh_keys"]))' \
-				>>"$known" || echo "ключи хоста github.com не получены: ssh примет первый ответ"
+				'import json, sys; print("\n".join(sys.argv[1] + " " + k for k in json.load(sys.stdin)["ssh_keys"]))' \
+				"$known_name" >>"$known" || echo "ключи хоста GitHub не получены: ssh примет первый ответ"
 		fi
 	fi
 	export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
 
-	local error
+	local error asked=0
 	until error=$(git ls-remote "$repo" HEAD 2>&1 </dev/null >/dev/null); do
-		echo
-		echo "Нет доступа к $repo: ${error##*$'\n'}"
-		echo "Ключ этой VPS (только чтение):"
-		echo
-		cat "$key.pub"
-		echo
-		echo "GitHub: репозиторий -> Settings -> Deploy keys -> Add deploy key; вставьте строку"
-		echo "выше, флажок Allow write access не ставьте."
-		read -rp "Добавили - нажмите Enter (выход - Ctrl-C): " _ </dev/tty
+		case "$error" in
+		*"Permission denied"* | *"Repository not found"*) ;;
+		*)
+			# Сеть, а не ключ: ждать добавления ключа бессмысленно.
+			echo >&2
+			echo "Нет связи с репозиторием $repo:" >&2
+			echo "$error" >&2
+			echo "Проверьте выход с VPS в интернет и повторите; ключ сохранится." >&2
+			exit 1
+			;;
+		esac
+		if [ "$asked" = 0 ]; then
+			asked=1
+			echo
+			echo "Нет доступа к $repo:"
+			echo "$error"
+			echo "Ключ этой VPS (только чтение):"
+			echo
+			cat "$key.pub"
+			echo
+			echo "GitHub: репозиторий -> Settings -> Deploy keys -> Add deploy key; вставьте строку"
+			echo "выше, флажок Allow write access не ставьте."
+			echo "Жду ключ: доступ проверяется сам раз в 10 секунд (выход - Ctrl-C)."
+		fi
+		sleep 10
 	done
 	echo "Доступ к $repo есть"
 
